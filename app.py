@@ -1,86 +1,160 @@
-import os
+
 import cv2
+from inference_sdk import (
+    InferenceHTTPClient,
+    InferenceConfiguration
+)
 
-from dotenv import load_dotenv
-from inference_sdk import InferenceHTTPClient, InferenceConfiguration
+from config import (
+    ROBOFLOW_API_KEY,
+    ROBOFLOW_API_URL,
+    MODEL_ID,
+    DEFAULT_IMAGE,
+    RESULT_DIR
+)
 
-# Load environment variables
-load_dotenv()
 
-API_KEY = os.getenv("ROBOFLOW_API_KEY")
+# ==========================================
+# 1. Initialize Roboflow
+# ==========================================
 
-if not API_KEY:
-    raise ValueError("Roboflow API key not found!")
+if not ROBOFLOW_API_KEY:
+    raise ValueError("Roboflow API key is missing!")
 
-# Initialize Roboflow client
 CLIENT = InferenceHTTPClient(
-    api_url="https://serverless.roboflow.com",
-    api_key=API_KEY
+    api_url=ROBOFLOW_API_URL,
+    api_key=ROBOFLOW_API_KEY
 ).configure(
     InferenceConfiguration(
         api_key_transport="header"
     )
 )
 
-MODEL_ID = "coconut-maturity-detection-awpj0/1"
 
-# Image path
-image_path = "images/image.png"
+# ==========================================
+# 2. Load Coconut Image
+# ==========================================
 
-# Run inference
+image = cv2.imread(str(DEFAULT_IMAGE))
+
+if image is None:
+    raise FileNotFoundError(
+        f"Cannot load image: {DEFAULT_IMAGE}"
+    )
+
+print("\nImage loaded successfully!")
+
+
+# ==========================================
+# 3. Run AI Inference
+# ==========================================
+
+print("Analyzing coconut...")
+
 result = CLIENT.infer(
-    image_path,
+    str(DEFAULT_IMAGE),
     model_id=MODEL_ID
 )
 
-print("\nCOCONUT MATURITY DETECTION")
-print("-------------------------")
+predictions = result.get("predictions", [])
+inference_time = result.get("time", 0)
 
-# Read image
-image = cv2.imread(image_path)
 
-# Process predictions
-for prediction in result.get("predictions", []):
+# ==========================================
+# 4. Display Results
+# ==========================================
 
-    label = prediction["class"]
-    confidence = prediction["confidence"]
+print("\n" + "=" * 45)
+print("       COCONUT MATURITY DETECTION")
+print("=" * 45)
 
-    x = prediction["x"]
-    y = prediction["y"]
-    width = prediction["width"]
-    height = prediction["height"]
+print(f"Inference Time : {inference_time * 1000:.2f} ms")
+print(f"Total Detections: {len(predictions)}")
 
-    # Calculate bounding box coordinates
-    x1 = int(x - width / 2)
-    y1 = int(y - height / 2)
-    x2 = int(x + width / 2)
-    y2 = int(y + height / 2)
+if not predictions:
 
-    print(f"Maturity: {label}")
-    print(f"Confidence: {confidence * 100:.2f}%")
+    print("\nNo coconut detected.")
 
-    # Draw bounding box
-    cv2.rectangle(
-        image,
-        (x1, y1),
-        (x2, y2),
-        (0, 255, 0),
-        2
-    )
+else:
 
-    cv2.putText(
-        image,
-        f"{label}: {confidence * 100:.1f}%",
-        (x1, max(y1 - 10, 20)),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.6,
-        (0, 255, 0),
-        2
-    )
+    for index, prediction in enumerate(predictions, 1):
 
-# Save output
-os.makedirs("results", exist_ok=True)
+        label = prediction["class"]
+        confidence = prediction["confidence"]
 
-cv2.imwrite("results/detection.jpg", image)
+        print(f"\nCoconut {index}")
+        print("-" * 30)
 
-print("\nResult saved to results/detection.jpg")
+        print(f"Maturity Stage : {label}")
+        print(f"Confidence     : {confidence * 100:.2f}%")
+
+        # Bounding box coordinates
+        x = prediction["x"]
+        y = prediction["y"]
+        w = prediction["width"]
+        h = prediction["height"]
+
+        x1 = max(0, int(x - w / 2))
+        y1 = max(0, int(y - h / 2))
+        x2 = min(image.shape[1] - 1, int(x + w / 2))
+        y2 = min(image.shape[0] - 1, int(y + h / 2))
+
+        # Draw bounding box
+        cv2.rectangle(
+            image,
+            (x1, y1),
+            (x2, y2),
+            (0, 200, 0),
+            3
+        )
+
+        # Display label
+        text = f"{label}: {confidence * 100:.2f}%"
+
+        cv2.putText(
+            image,
+            text,
+            (x1, max(y1 - 12, 25)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.7,
+            (0, 200, 0),
+            2
+        )
+
+
+# ==========================================
+# 5. Save Detection Image
+# ==========================================
+
+RESULT_DIR.mkdir(parents=True, exist_ok=True)
+
+output_path = RESULT_DIR / "detection.jpg"
+
+success = cv2.imwrite(str(output_path), image)
+
+if not success:
+    raise IOError("Could not save detection image!")
+
+
+# ==========================================
+# 6. Final Output
+# ==========================================
+
+print("\n" + "=" * 45)
+print("              FINAL RESULT")
+print("=" * 45)
+
+if predictions:
+    for prediction in predictions:
+        print(
+            f"Prediction : {prediction['class']}"
+        )
+        print(
+            f"Confidence : {prediction['confidence'] * 100:.2f}%"
+        )
+else:
+    print("Prediction : No coconut detected")
+
+print(f"\nSaved Image : {output_path}")
+print("=" * 45)
+print("Detection completed successfully!")
